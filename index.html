@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caspar Münzinger</title>
+  <meta name="description" content="Caspar Münzinger studies Autonomous Systems in Bonn and builds software for machines that move.">
+  <meta property="og:title" content="Caspar Münzinger">
+  <meta property="og:description" content="Autonomous Systems student in Bonn. Software for machines that move.">
+  <meta property="og:image" content="https://casparmuenzinger.com/assets/og-banner.jpg">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/source-sans-3-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <canvas id="cloud" aria-hidden="true"></canvas>
+
+  <nav class="site-nav" aria-label="Main">
+    <a class="home" href="./">Caspar Münzinger</a>
+    <ul>
+      <li><a href="#about">About</a></li>
+      <li><a href="#projects">Projects</a></li>
+      <li><a href="cv.html">CV</a></li>
+      <li class="sep" aria-hidden="true"></li>
+      <li><a href="https://github.com/cmuenzin">GitHub</a></li>
+      <li><a href="https://www.linkedin.com/in/casparmuenzinger">LinkedIn</a></li>
+    </ul>
+  </nav>
+
+  <div class="hero-text">
+    <h1>Caspar<br>Münzinger</h1>
+    <p>I study Autonomous Systems in Bonn and build software for machines that move.</p>
+  </div>
+</header>
+
+<main>
+
+  <section class="section" id="about" aria-labelledby="about-h">
+    <h2 id="about-h">About</h2>
+    <div class="about">
+      <div class="section-body">
+        <p class="lead">I've always liked mechanical systems, and I'm convinced they deserve a brain.</p>
+        <p>That is why I'm doing my master's in
+          <a href="https://www.b-it-center.de/study-programs/autonomous-systems/">Autonomous Systems</a>
+          at Hochschule Bonn-Rhein-Sieg. I'm most interested in robots that understand
+          instructions in the context of their surroundings: robot learning, imitation
+          learning and vision-language-action models. Software for hardware, rather than
+          new hardware.</p>
+        <p>I took a detour to get here. I started in electrical engineering, switched to
+          business informatics and wrote my thesis on reinforcement learning for train
+          dispatching. Along the way I worked with supply chain data at REWE Group and
+          joined <a href="https://zentras-systems.com/">Zentras</a>, a medtech startup,
+          as its first engineer. The live documentation software we built for
+          interventional neuroradiology is now in clinical use at Charité Berlin and
+          University Hospital Cologne.</p>
+        <p>What I care about most is building something that solves a real problem for
+          someone. Robotics is where I want to do that next.</p>
+      </div>
+      <img class="portrait" src="assets/portrait.jpg" alt="Portrait of Caspar Münzinger" width="460" height="460">
+    </div>
+  </section>
+
+  <section class="section" id="now" aria-labelledby="now-h">
+    <h2 id="now-h">Now</h2>
+    <div class="section-body">
+      <ul class="entries">
+        <li class="entry">
+          <h3>M.Sc. Autonomous Systems <span class="org">at Hochschule Bonn-Rhein-Sieg</span></h3>
+          <span class="date">since 2026</span>
+        </li>
+        <li class="entry">
+          <h3>b-it-bots <span class="org">RoboCup@Home team</span></h3>
+          <span class="date">since 2026</span>
+          <p>Joining the university's robotics competition team.</p>
+        </li>
+        <li class="entry">
+          <h3>Working student <span class="org">at Deloitte</span></h3>
+          <span class="date">since 2026</span>
+          <p>Tooling for EU AI Act risk assessments of AI use cases.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="projects" aria-labelledby="projects-h">
+    <h2 id="projects-h">Projects</h2>
+    <div class="section-body">
+      <ul class="entries">
+        <li class="entry">
+          <h3><a href="https://zentras-systems.com/">Zentras</a> <span class="org">Founding engineer</span></h3>
+          <span class="date">2025–2026</span>
+          <p>Live documentation for interventional neuroradiology, in clinical use at
+            Charité Berlin and University Hospital Cologne. Full-stack development of the
+            product; best pitch at the Startplatz AI Accelerator Demo Day.</p>
+        </li>
+        <li class="entry">
+          <h3><a href="https://github.com/cmuenzin/train-rescheduling-sim">Train rescheduling</a> <span class="org">Bachelor thesis</span></h3>
+          <span class="date">2025</span>
+          <p>Heuristics, mixed-integer programming and reinforcement learning compared for
+            train dispatching on a simulated single-track bottleneck. Best Thesis Award.</p>
+        </li>
+        <li class="entry">
+          <h3><a href="https://github.com/cmuenzin/traffic-sign-recognition">Traffic sign recognition</a></h3>
+          <span class="date">2025</span>
+          <p>YOLOv8 detection and CNN classification on the German Traffic Sign Recognition
+            Benchmark, with a small demo interface.</p>
+        </li>
+        <li class="entry">
+          <h3><a href="https://github.com/cmuenzin/hydraulic-condition-monitoring">Hydraulic condition monitoring</a></h3>
+          <span class="date">2025</span>
+          <p>Feature engineering on sensor data of a hydraulic test rig, groundwork for
+            predictive maintenance.</p>
+        </li>
+        <li class="entry">
+          <h3><a href="https://github.com/cmuenzin/fma-clustering">Music clustering</a></h3>
+          <span class="date">2025</span>
+          <p>Unsupervised clustering of Free Music Archive songs by audio features.</p>
+        </li>
+      </ul>
+      <p class="more"><a href="https://github.com/cmuenzin">More on GitHub</a></p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer" id="contact">
+  <span>Contact</span>
+  <ul>
+    <li><a href="mailto:contact@casparmuenzinger.com">contact@casparmuenzinger.com</a></li>
+    <li><a href="https://github.com/cmuenzin">GitHub</a></li>
+    <li><a href="https://www.linkedin.com/in/casparmuenzinger">LinkedIn</a></li>
+    <li><a href="cv.html">CV</a></li>
+  </ul>
+</footer>
+
+<script src="hero.js" defer></script>
+</body>
+</html>
