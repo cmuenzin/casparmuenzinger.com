@@ -4,7 +4,7 @@ Personal website of Caspar Münzinger. Plain HTML, CSS and one script, no build 
 
 - `index.html`: hero, about, projects
 - `cv.html`: CV
-- `hero.js`: the point cloud in the hero, a simulated LiDAR scan drawn on a canvas
+- `hero.js`: the hero, a slow camera flight through a point cloud drawn on a canvas
 - `assets/`: portrait, social preview image, favicon, fonts
 
 Run locally with any static server, for example `python -m http.server`.
