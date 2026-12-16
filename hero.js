@@ -1,4 +1,4 @@
-// Hero: a slow camera flight through a point cloud map.
+// Hero fallback (no WebGL 2): a slow camera flight through a point cloud map.
 // A robot follows a planned path through a quiet outdoor scene; the camera
 // trails it. The ground breathes slowly and a soft scan pulse runs outwards
 // from the robot now and then. The scene is one tile of length L that repeats
@@ -71,46 +71,6 @@
         if (rand() < 0.06) continue;
         add(x0 + ex * u, g + v, z0 + ez * u, a, b, 0.85);
       }
-    }
-  }
-
-  // boxes: crates and small containers
-  for (let n = 0; n < 12; n++) {
-    const [x0, z0] = placeAside(3.2, 10);
-    const w = 1 + rand() * 1.6, d = 1 + rand() * 1.6, h = 0.7 + rand() * 1.3;
-    const [g, a, b] = anchor(x0, z0);
-    const st = 0.2;
-    for (let u = -w / 2; u <= w / 2; u += st) {
-      for (let v = 0; v <= h; v += st) {
-        add(x0 + u, g + v, z0 - d / 2, a, b, 0.85);
-        add(x0 + u, g + v, z0 + d / 2, a, b, 0.7);
-      }
-      for (let k = -d / 2; k <= d / 2; k += st) add(x0 + u, g + h, z0 + k, a, b, 0.75);
-    }
-    for (let k = -d / 2; k <= d / 2; k += st) {
-      for (let v = 0; v <= h; v += st) {
-        add(x0 - w / 2, g + v, z0 + k, a, b, 0.8);
-        add(x0 + w / 2, g + v, z0 + k, a, b, 0.8);
-      }
-    }
-  }
-
-  // trees: a trunk and an evenly sampled canopy (Fibonacci sphere, no clumping)
-  const GOLD = Math.PI * (3 - Math.sqrt(5));
-  for (let n = 0; n < 12; n++) {
-    const [x0, z0] = placeAside(4, 13);
-    const r = 0.8 + rand() * 0.7, hc = 2.4 + rand() * 1.2;
-    const [g, a, b] = anchor(x0, z0);
-    for (let v = 0; v < hc - r * 0.6; v += 0.22) {
-      for (let k = 0; k < 4; k++) {
-        const phi = (k / 4) * Math.PI * 2;
-        add(x0 + 0.14 * Math.cos(phi), g + v, z0 + 0.14 * Math.sin(phi), a, b, 0.8);
-      }
-    }
-    const m = Math.round((4 * Math.PI * r * r) / 0.11);
-    for (let i = 0; i < m; i++) {
-      const yy = 1 - (2 * (i + 0.5)) / m, rr = Math.sqrt(1 - yy * yy), th = GOLD * i;
-      add(x0 + r * rr * Math.cos(th), g + hc + r * 0.7 * yy, z0 + r * rr * Math.sin(th), a, b, 0.6);
     }
   }
 

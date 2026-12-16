@@ -12,11 +12,19 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/source-sans-3-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js",
+        "three-mesh-bvh": "./vendor/three-mesh-bvh/index.module.min.js"
+      }
+    }
+  </script>
 </head>
 <body>
 
 <header class="hero">
-  <canvas id="cloud" aria-hidden="true"></canvas>
+  <canvas id="cloud" aria-hidden="true" data-hero="scene=home&amp;mode=explore&amp;density=7&amp;guide=goal"></canvas>
 
   <nav class="site-nav" aria-label="Main">
     <a class="home" href="./">Caspar Münzinger</a>
@@ -136,6 +144,19 @@
   </ul>
 </footer>
 
-<script src="hero.js" defer></script>
+<script type="module">
+  // WebGL hero; the canvas fly-through in hero.js where WebGL 2 is missing or the module fails
+  const fallback = () => {
+    const c = document.getElementById("cloud");
+    c.replaceWith(c.cloneNode());
+    const s = document.createElement("script");
+    s.src = "hero.js";
+    document.body.append(s);
+  };
+  let webgl = false;
+  try { webgl = !!document.createElement("canvas").getContext("webgl2"); } catch {}
+  if (webgl) import("./hero3d.js").catch(fallback); else fallback();
+</script>
+<script nomodule src="hero.js"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
-// Hero lab: a robot drives a planned loop through a scene, the camera trails it.
-// Two scenes (apartment, hills) and two modes:
+// Hero: a robot drives a planned loop through a scene, the camera trails it.
+// Settings come from the canvas' data-hero attribute (the site) or from the URL
+// (the lab in lab/). Two scenes (apartment, hills) and two modes:
 //   map      the point cloud is a finished map, all of it visible
 //   explore  the map starts empty; a simulated LiDAR on the robot reveals the
 //            points it can actually see (line of sight, range, vertical field)
@@ -11,7 +12,7 @@ import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 
 const canvas = document.getElementById("cloud");
-const q = new URLSearchParams(location.search);
+const q = new URLSearchParams(canvas.dataset.hero ?? location.search);
 const SCENE = q.get("scene") === "hills" ? "hills" : "home";
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MODE = q.get("mode") === "map" || reduced ? "map" : "explore";
@@ -193,7 +194,7 @@ if (SCENE === "home") {
   const WIN = (a, b) => [a, b, 0.9, 2.1];
 
   // floor
-  quad([0, 0, 0], [10, 0, 0], [0, 0, 10], 0.0067 * DCM + 0.027, 0.55);
+  quad([0, 0, 0], [10, 0, 0], [0, 0, 10], 0.0067 * DCM + 0.027, 0.55);   // floor
   // outer walls with windows
   wallX(0, 0, 10, [WIN(1.2, 2.6), WIN(3.6, 5.0), WIN(7.0, 8.6)]);
   wallX(10, 0, 10, [WIN(1.4, 2.8), WIN(6.6, 8.2)]);
@@ -258,7 +259,7 @@ if (SCENE === "home") {
     speed: 0.5, range: 9, sensorH: 0.45, elev: [-0.55, 0.5],
     cam: { heading: true, back: 4.6, up: 4.4, ahead: 2.0, lookUp: 0.3 },
     wave: { period: 3.6, speed: 2.4, amp: 0.03, band: 0.42 },
-    cell: 0.3, ring: 0.2, pin: 0.45,
+    cell: 0.3, ring: 0.2,
     fog: [1.5, 3.5, 15, 23],
     size: 0.045,
     ground: () => 0,
@@ -313,7 +314,7 @@ if (SCENE === "home") {
     cam: { back: 8, up: 2.8, ahead: 8, lookUp: 0.6, toRobot: 0.55 },
     goals: path.filter((_, k) => k % 6 === 0),
     wave: { period: 3.6, speed: 9, amp: 0.12, band: 0.42 },
-    cell: 1.2, ring: 0.8, pin: 1.8,
+    cell: 1.2, ring: 0.8,
     fog: [3, 12, 32, 56],
     size: 0.16,
     ground: meshH,
@@ -353,6 +354,10 @@ seen.fill(MODE === "explore" ? -1 : -100);
 const cloudGeo = new THREE.BufferGeometry();
 cloudGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
 cloudGeo.setAttribute("aShade", new THREE.BufferAttribute(shade, 1));
+// time each point was last in the sensor's line of sight; the wave moves only these
+const visT = new Float32Array(N).fill(-1000);
+const visAttr = new THREE.BufferAttribute(visT, 1).setUsage(THREE.DynamicDrawUsage);
+cloudGeo.setAttribute("aVis", visAttr);
 const seenAttr = new THREE.BufferAttribute(seen, 1);
 seenAttr.setUsage(THREE.DynamicDrawUsage);
 cloudGeo.setAttribute("aSeen", seenAttr);
@@ -375,6 +380,7 @@ const cloudMat = new THREE.ShaderMaterial({
   vertexShader: /* glsl */ `
     attribute float aShade;
     attribute float aSeen;
+    attribute float aVis;
     uniform float uTime, uScale, uSize, uGlobal, uDPR;
     uniform vec4 uFog;
     uniform vec4 uWave;    // origin of the current measurement, time it was sent
@@ -392,7 +398,7 @@ const cloudMat = new THREE.ShaderMaterial({
         vec4 w = k == 0 ? uWave : uWave2;
         float r = distance(p, w.xyz);
         float tau = uTime - w.w - r / uWaveP.x;      // time since the front passed
-        if (tau > 0.0 && tau < uWaveP.w && r < uWaveP.z) {
+        if (tau > 0.0 && tau < uWaveP.w && r < uWaveP.z && uTime - aVis < 4.0) {
           float fall = sqrt(1.0 - r / uWaveP.z);
           float bump = sin(3.14159 * tau / uWaveP.w);   // up once and back down, slowly
           p.y += uWaveP.y * bump * fall;
@@ -431,6 +437,7 @@ const cloudMat = new THREE.ShaderMaterial({
     }`,
 });
 scene.add(new THREE.Points(cloudGeo, cloudMat));
+
 
 // the robot (a dot with a halo and a ring when it sends) and the guide markers
 const MARK = 64;
@@ -484,7 +491,7 @@ arrow.frustumCulled = false;
 arrow.visible = GUIDE === "vector";
 scene.add(arrow);
 
-// goal pin: a ring lying on the floor and a thin stem, drawn as lines in the world
+// goal: a ring lying on the floor, drawn as a line in the world
 const makeGoal = () => {
   const mat = new THREE.LineBasicMaterial({ color: 0x004225, transparent: true, opacity: 0, depthTest: false });
   const ringPts = [];
@@ -492,12 +499,9 @@ const makeGoal = () => {
   const ringGeo = new THREE.BufferGeometry();
   ringGeo.setAttribute("position", new THREE.Float32BufferAttribute(ringPts, 3));
   const ring = new THREE.LineLoop(ringGeo, mat);
-  const stemGeo = new THREE.BufferGeometry();
-  stemGeo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0], 3));
-  const stem = new THREE.Line(stemGeo, mat);
   const g = new THREE.Group();
-  g.add(ring, stem);
-  g.userData = { ring, stem, mat };
+  g.add(ring);
+  g.userData = { ring, mat };
   g.visible = false;
   scene.add(g);
   return g;
@@ -508,7 +512,6 @@ const placeGoal = (g, [, x, z], opacity, scale) => {
   if (!g.visible) return;
   g.position.set(x, world.ground(x, z) + 0.015, z);
   g.userData.ring.scale.setScalar(world.ring * scale);
-  g.userData.stem.scale.set(1, world.pin, 1);
   g.userData.mat.opacity = opacity;
 };
 
@@ -542,7 +545,8 @@ const sensor = new THREE.Vector3();
 const R2 = world.range * world.range;
 const [EMIN, EMAX] = world.elev;
 
-// test a slice of the not yet seen points for line of sight from the sensor
+// test a slice of the points for line of sight from the sensor: marks them as
+// currently visible, and in exploration reveals the ones not yet seen
 // stops after maxRays or after budgetMs of wall time, whichever comes first
 const scan = (time, maxChecks, maxRays, budgetMs) => {
   let rays = 0, changed = false;
@@ -551,7 +555,6 @@ const scan = (time, maxChecks, maxRays, budgetMs) => {
     if ((rays & 63) === 63 && performance.now() - t0 > budgetMs) break;
     const i = order[cursor];
     cursor = cursor + 1 === N ? 0 : cursor + 1;
-    if (seen[i] >= 0) continue;
     const dx = pos[i * 3] - sensor.x, dy = pos[i * 3 + 1] - sensor.y, dz = pos[i * 3 + 2] - sensor.z;
     const d2 = dx * dx + dy * dy + dz * dz;
     if (d2 > R2 || d2 < 0.04) continue;
@@ -563,16 +566,18 @@ const scan = (time, maxChecks, maxRays, budgetMs) => {
     ray.direction.set(dx / d, dy / d, dz / d);
     const hit = bvh.raycastFirst(ray, THREE.DoubleSide, 0, d - 0.06);
     if (!hit) {
+      visT[i] = time;
+      changed = true;
+      if (seen[i] >= 0 || seen[i] < -50) continue;
       // the point appears when a measurement wave reaches it: the current one
       // if it has not passed yet, otherwise the next
       const O = uniforms.uWave.value, spd = world.wave.speed;
       const rr = Math.hypot(pos[i * 3] - O.x, pos[i * 3 + 1] - O.y, pos[i * 3 + 2] - O.z);
       const now = O.w + rr / spd;
       seen[i] = now >= time ? now : O.w + world.wave.period + d / spd;
-      changed = true;
     }
   }
-  if (changed) seenAttr.needsUpdate = true;
+  if (changed) { seenAttr.needsUpdate = true; visAttr.needsUpdate = true; }
 };
 
 // ---------------------------------------------------------------- loop
@@ -633,7 +638,7 @@ const frame = (now) => {
     uniforms.uWave2.value.copy(uniforms.uWave.value);
     uniforms.uWave.value.set(sensor.x, sensor.y, sensor.z, wi * world.wave.period);
   }
-  if (MODE === "explore") scan(t, 60000, first ? 12000 : 1500, first ? 40 : 3);
+  scan(t, 60000, first ? 12000 : 1800, first ? 40 : 3);
   first = false;
 
   const c = world.cam;
@@ -700,7 +705,6 @@ const frame = (now) => {
     placeGoal(goalNext, next, 0.85 * grow, 0.75 + 0.25 * grow);
     const fade = 1 - smooth(0, 0.9, sinceReached);
     placeGoal(goalPrev, prev, 0.85 * fade, 1 + 0.5 * (1 - fade));
-    if (grow > 0) mark(next[1], world.ground(next[1], next[2]) + world.pin + 0.01, next[2], 0.85 * grow, 4.5);
   }
   // guide: heading vector
   if (GUIDE === "vector") {
@@ -740,4 +744,3 @@ new IntersectionObserver(([e]) => { visible = e.isIntersecting; visible ? start(
 document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
 
 if (reduced) { travelled = PATH_LEN * 0.1; frame(performance.now()); } else start();
-window.__hero = { N, PATH_LEN, curve, boxes, guideGoals };
