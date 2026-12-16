@@ -3,8 +3,8 @@
 //   nav      reveal (shows when scrolling up) | static (leaves with the hero) | sticky
 //   layout   center | left | grid
 //   preview  cards | off | frames (embeds the page where the site allows it)
-//   smooth   light | off | default (Lenis smooth wheel scrolling; touch and
-//            reduced motion stay native)
+//   smooth   subtle | light | off | default (Lenis smooth wheel scrolling;
+//            touch and reduced motion stay native)
 // The first option of each is the site's default.
 
 (() => {
@@ -14,14 +14,14 @@
     nav: ["reveal", "static", "sticky"],
     layout: ["center", "left", "grid"],
     preview: ["cards", "off", "frames"],
-    smooth: ["light", "off", "default"],
+    smooth: ["subtle", "light", "off", "default"],
   };
   const LABELS = {
     name: { label: "Name", both: "Both", header: "Header only", hero: "Hero only" },
     nav: { label: "Header", static: "Static", sticky: "Sticky", reveal: "On scroll up" },
     layout: { label: "Sections", left: "Left", center: "Centered", grid: "Grid" },
     preview: { label: "Previews", off: "Off", cards: "Cards", frames: "Frames" },
-    smooth: { label: "Smooth", light: "Light", off: "Off", default: "Lenis default" },
+    smooth: { label: "Smooth", subtle: "Subtle", light: "Light", off: "Off", default: "Lenis default" },
   };
   const v = {};
   for (const [k, opts] of Object.entries(OPTIONS)) v[k] = opts.includes(q.get(k)) ? q.get(k) : opts[0];
@@ -51,12 +51,14 @@
   // ---------- smooth scrolling ----------
   // Lenis eases mouse-wheel scrolling; it scrolls the page natively, so sticky
   // parts keep working. lerp is the share of the remaining distance covered per
-  // frame: higher stops sooner. Touch scrolling and reduced motion stay native.
+  // frame: higher stops sooner. Subtle runs out 25 % sooner than light.
+  // Touch scrolling and reduced motion stay native.
+  const LERP = { subtle: 0.21, light: 0.16, default: 0.1 };
   if (v.smooth !== "off") {
     const s = document.createElement("script");
     s.src = "vendor/lenis/lenis.min.js";
     s.onload = () => {
-      window.lenis = new window.Lenis({ lerp: v.smooth === "light" ? 0.16 : 0.1, anchors: true, autoRaf: true });
+      window.lenis = new window.Lenis({ lerp: LERP[v.smooth], anchors: true, autoRaf: true });
     };
     document.head.append(s);
   }
