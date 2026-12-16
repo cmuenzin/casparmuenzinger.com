@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hero lab · Caspar Münzinger</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <style>
+    .lab-bar {
+      position: fixed; right: 1rem; bottom: 1rem; z-index: 5;
+      display: grid; gap: .35rem; padding: .7rem .9rem;
+      background: rgb(246 246 243 / .92); border: 1px solid var(--hairline);
+      font-size: .85rem; line-height: 1.3;
+    }
+    .lab-bar div { display: flex; gap: .8rem; }
+    .lab-bar span { color: var(--graphite); width: 3.5rem; }
+    .lab-bar a { text-decoration: none; color: var(--graphite); }
+    .lab-bar a[aria-current] { color: var(--green); text-decoration: underline; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../vendor/three/three.module.min.js",
+        "three-mesh-bvh": "../vendor/three-mesh-bvh/index.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+
+<header class="hero">
+  <canvas id="cloud" aria-hidden="true"></canvas>
+
+  <nav class="site-nav" aria-label="Main">
+    <a class="home" href="../">Caspar Münzinger</a>
+    <ul>
+      <li><a href="../#about">About</a></li>
+      <li><a href="../#projects">Projects</a></li>
+      <li><a href="../cv.html">CV</a></li>
+      <li class="sep" aria-hidden="true"></li>
+      <li><a href="https://github.com/cmuenzin">GitHub</a></li>
+      <li><a href="https://www.linkedin.com/in/casparmuenzinger">LinkedIn</a></li>
+    </ul>
+  </nav>
+
+  <div class="hero-text">
+    <h1>Caspar<br>Münzinger</h1>
+    <p>I study Autonomous Systems in Bonn and build software for machines that move.</p>
+  </div>
+</header>
+
+<nav class="lab-bar" aria-label="Lab">
+  <div><span>Scene</span>
+    <a data-scene="home" href="#">Apartment</a>
+    <a data-scene="hills" href="#">Hills</a>
+    <a data-scene="v1" href="#">v1 (canvas)</a>
+  </div>
+  <div><span>Mode</span>
+    <a data-mode="map" href="#">Map</a>
+    <a data-mode="explore" href="#">Exploration</a>
+  </div>
+</nav>
+
+<script type="module">
+  const q = new URLSearchParams(location.search);
+  const scene = q.get("scene") || "home";
+  const mode = q.get("mode") || "map";
+  for (const a of document.querySelectorAll(".lab-bar a")) {
+    const p = new URLSearchParams(q);
+    if (a.dataset.scene) p.set("scene", a.dataset.scene);
+    if (a.dataset.mode) p.set("mode", a.dataset.mode);
+    a.href = "?" + p.toString();
+    if (a.dataset.scene === scene || a.dataset.mode === mode) a.setAttribute("aria-current", "true");
+  }
+  if (scene === "v1") {
+    const s = document.createElement("script");
+    s.src = "hero-v1-flythrough.js";
+    document.body.append(s);
+  } else {
+    import("./hero3d.js");
+  }
+</script>
+</body>
+</html>
