@@ -14,8 +14,8 @@ const canvas = document.getElementById("cloud");
 const q = new URLSearchParams(location.search);
 const SCENE = q.get("scene") === "hills" ? "hills" : "home";
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const MODE = q.get("mode") === "explore" && !reduced ? "explore" : "map";
-const ROBOT = q.get("robot") === "dot" ? "dot" : "bot";
+const MODE = q.get("mode") === "map" || reduced ? "map" : "explore";
+const FINE = q.get("density") === "fine";   // 5 cm instead of 8 cm spacing
 
 let seed = 5;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -44,7 +44,7 @@ const quad = (o, u, v, step, shade) => {
 
 // axis-aligned box from (x0, y0, z0) to (x1, y1, z1); bottom face left out
 const boxes = [];   // footprints for the path planner
-const box = (x0, y0, z0, x1, y1, z1, step = 0.06, shade = 0.9) => {
+const box = (x0, y0, z0, x1, y1, z1, step = FINE ? 0.045 : 0.06, shade = 0.9) => {
   boxes.push([x0, y0, z0, x1, y1, z1]);
   const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
   quad([x0, y1, z0], [dx, 0, 0], [0, 0, dz], step, shade);            // top
@@ -162,7 +162,7 @@ let world;   // { path: [[x, z]...], speed, range, sensorH, elev: [min, max], ca
 
 if (SCENE === "home") {
   // ---------- apartment, 10 x 10 m, no ceiling ----------
-  const H = 2.5, T = 0.12, S = 0.08, WS = 0.72;
+  const H = 2.5, T = 0.12, S = FINE ? 0.05 : 0.08, WS = 0.72;
   const wall = (shade) => (x0, z0, x1, z1) => box(x0, 0, z0, x1, H, z1, S, shade);
   // wall along x at z, from xa to xb, with openings [from, to, bottom, top]
   const wallX = (z, xa, xb, holes = []) => {
@@ -189,7 +189,7 @@ if (SCENE === "home") {
   const WIN = (a, b) => [a, b, 0.9, 2.1];
 
   // floor
-  quad([0, 0, 0], [10, 0, 0], [0, 0, 10], 0.08, 0.55);
+  quad([0, 0, 0], [10, 0, 0], [0, 0, 10], FINE ? 0.06 : 0.08, 0.55);
   // outer walls with windows
   wallX(0, 0, 10, [WIN(1.2, 2.6), WIN(3.6, 5.0), WIN(7.0, 8.6)]);
   wallX(10, 0, 10, [WIN(1.4, 2.8), WIN(6.6, 8.2)]);
@@ -252,14 +252,14 @@ if (SCENE === "home") {
                     [2.4, 7.2], [3.8, 5.8], [2.6, 3.4]], 0, 0, 10, 10, 0.24),
     speed: 0.5, range: 9, sensorH: 0.45, elev: [-0.55, 0.5],
     cam: { heading: true, back: 4.6, up: 4.4, ahead: 2.0, lookUp: 0.3 },
-    pathAhead: 1.8,
+    wave: { period: 2.6, speed: 5, amp: 0.035 },
     fog: [1.5, 3.5, 15, 23],
     size: 0.045,
     ground: () => 0,
   };
 } else {
   // ---------- hills: rolling ground around a closed loop ----------
-  const R = 24, EXT = 64, STEP = 0.32, SEG = 0.8;
+  const R = 24, EXT = 64, STEP = FINE ? 0.22 : 0.32, SEG = 0.8;
   const loop = (a) => {
     const r = R + 3.5 * Math.sin(3 * a + 0.4) + 1.8 * Math.sin(5 * a + 2.0);
     return [r * Math.cos(a), r * Math.sin(a) * 0.8];
@@ -305,7 +305,7 @@ if (SCENE === "home") {
   world = {
     path, speed: 1.3, range: 34, sensorH: 0.9, elev: [-0.4, 0.3],
     cam: { back: 8, up: 2.8, ahead: 8, lookUp: 0.6, toRobot: 0.55 },
-    pathAhead: 16,
+    wave: { period: 2.6, speed: 18, amp: 0.12 },
     fog: [3, 12, 32, 56],
     size: 0.16,
     ground: meshH,
@@ -356,6 +356,8 @@ const uniforms = {
   uFog: { value: new THREE.Vector4(...world.fog) },
   uGlobal: { value: 1 },
   uDPR: { value: 1 },
+  uWave: { value: new THREE.Vector4(0, 0, 0, -100) },
+  uWaveP: { value: new THREE.Vector3(world.wave.speed, world.wave.amp, world.range) },
 };
 const cloudMat = new THREE.ShaderMaterial({
   uniforms,
@@ -366,10 +368,24 @@ const cloudMat = new THREE.ShaderMaterial({
     attribute float aSeen;
     uniform float uTime, uScale, uSize, uGlobal, uDPR;
     uniform vec4 uFog;
+    uniform vec4 uWave;    // origin of the current measurement, time it was sent
+    uniform vec3 uWaveP;   // speed, amplitude, range
     varying float vA;
     varying float vFresh;
+    varying float vWave;
     void main() {
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      // the measurement travels outwards as a wave; where it passes, points
+      // swing once, briefly and gently, along the direction away from the robot
+      vec3 p = position;
+      float r = distance(p, uWave.xyz);
+      float tau = uTime - uWave.w - r / uWaveP.x;
+      float env = 0.0;
+      if (tau > 0.0 && tau < 0.8 && r < uWaveP.z) {
+        env = exp(-tau * 6.0) * (1.0 - r / uWaveP.z);
+        p += normalize(p - uWave.xyz) * uWaveP.y * env * sin(tau * 18.85);
+      }
+      vWave = env;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
       float d = -mv.z;
       float fog = smoothstep(uFog.x, uFog.y, d) * (1.0 - smoothstep(uFog.z, uFog.w, d));
       float vis = 1.0, fresh = 0.0;
@@ -389,17 +405,18 @@ const cloudMat = new THREE.ShaderMaterial({
   fragmentShader: /* glsl */ `
     varying float vA;
     varying float vFresh;
+    varying float vWave;
     void main() {
       vec3 graphite = vec3(78.0, 84.0, 81.0) / 255.0;
       vec3 green = vec3(0.0, 66.0, 37.0) / 255.0;
       vec3 c = mix(graphite, green, 0.55 * vFresh);
-      gl_FragColor = vec4(c, vA * (0.42 + 0.4 * vFresh));
+      gl_FragColor = vec4(c, vA * (0.42 + 0.4 * vFresh + 0.22 * vWave));
     }`,
 });
 scene.add(new THREE.Points(cloudGeo, cloudMat));
 
-// path ahead of the robot and the robot itself: round green dots
-const MARK = 400;
+// the robot: a round green dot with a soft halo
+const MARK = 2;
 const markPos = new Float32Array(MARK * 3), markA = new Float32Array(MARK), markS = new Float32Array(MARK);
 const markGeo = new THREE.BufferGeometry();
 markGeo.setAttribute("position", new THREE.BufferAttribute(markPos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -433,42 +450,6 @@ const marks = new THREE.Points(markGeo, markMat);
 marks.frustumCulled = false;   // positions change every frame
 scene.add(marks);
 
-// robot model, TurtleBot-like: a round base and a LiDAR puck on top, as points
-const botPts = [];
-{
-  const ring = (r, y, step) => {
-    const n = Math.max(8, Math.round((2 * Math.PI * r) / step));
-    for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; botPts.push(r * Math.cos(a), y, r * Math.sin(a)); }
-  };
-  for (let y = 0.02; y <= 0.09; y += 0.035) ring(0.17, y, 0.03);           // base side
-  for (let r = 0.05; r < 0.17; r += 0.05) ring(r, 0.09, 0.03);             // base top
-  for (let y = 0.11; y <= 0.145; y += 0.03) {                               // LiDAR puck
-    for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; botPts.push(0.045 * Math.cos(a), y, -0.03 + 0.045 * Math.sin(a)); }
-  }
-  for (let k = -4; k <= 4; k++) { const a = Math.PI / 2 + k * 0.09; botPts.push(0.175 * Math.cos(a), 0.06, 0.175 * Math.sin(a)); }   // bumper mark, front
-}
-const botGeo = new THREE.BufferGeometry();
-botGeo.setAttribute("position", new THREE.Float32BufferAttribute(botPts, 3));
-const botMat = new THREE.ShaderMaterial({
-  uniforms: { uScale: uniforms.uScale, uDPR: uniforms.uDPR, uGlobal: uniforms.uGlobal },
-  transparent: true,
-  depthWrite: false,
-  vertexShader: /* glsl */ `
-    uniform float uScale, uDPR;
-    void main() {
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      gl_Position = projectionMatrix * mv;
-      gl_PointSize = clamp(0.014 * uScale / -mv.z, uDPR, 1.8 * uDPR);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform float uGlobal;
-    void main() { gl_FragColor = vec4(0.0, 66.0 / 255.0, 37.0 / 255.0, 0.75 * uGlobal); }`,
-});
-const bot = new THREE.Points(botGeo, botMat);
-bot.visible = ROBOT === "bot";
-bot.scale.setScalar(SCENE === "hills" ? 2.2 : 1);
-scene.add(bot);
-
 // ---------------------------------------------------------------- exploration
 const order = new Uint32Array(N);
 for (let i = 0; i < N; i++) order[i] = i;
@@ -499,7 +480,15 @@ const scan = (time, maxChecks, maxRays, budgetMs) => {
     ray.origin.copy(sensor);
     ray.direction.set(dx / d, dy / d, dz / d);
     const hit = bvh.raycastFirst(ray, THREE.DoubleSide, 0, d - 0.06);
-    if (!hit) { seen[i] = time; changed = true; }
+    if (!hit) {
+      // the point appears when a measurement wave reaches it: the current one
+      // if it has not passed yet, otherwise the next
+      const O = uniforms.uWave.value, spd = world.wave.speed;
+      const rr = Math.hypot(pos[i * 3] - O.x, pos[i * 3 + 1] - O.y, pos[i * 3 + 2] - O.z);
+      const now = O.w + rr / spd;
+      seen[i] = now >= time ? now : O.w + world.wave.period + d / spd;
+      changed = true;
+    }
   }
   if (changed) seenAttr.needsUpdate = true;
 };
@@ -527,6 +516,7 @@ resize();
 
 const robot = new THREE.Vector3(), tmp = new THREE.Vector3(), look = new THREE.Vector3();
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), heading = new THREE.Vector3();
+let waveIdx = -1;
 let travelled = 0, lastNow = performance.now(), startT = lastNow, lap = 0, first = true;
 let px = 0, py = 0, pxT = 0, pyT = 0;
 addEventListener("pointermove", (e) => { pxT = e.clientX / innerWidth - 0.5; pyT = e.clientY / innerHeight - 0.5; }, { passive: true });
@@ -537,7 +527,7 @@ const frame = (now) => {
   const dt = Math.min(Math.max(now - lastNow, 0), 50) / 1000;
   lastNow = now;
   const t = (now - startT) / 1000;
-  if (!reduced) travelled += world.speed * dt;
+  if (!reduced && !q.has("still")) travelled += world.speed * dt;   // ?still: robot and camera stand, for inspecting the wave
   uniforms.uTime.value = t;
 
   // in exploration, fade out and start over after each lap
@@ -554,6 +544,9 @@ const frame = (now) => {
 
   pathAt(travelled, robot);
   sensor.set(robot.x, robot.y + world.sensorH, robot.z);
+  // a new measurement at a low rate, sent from the sensor as a wave
+  const wi = reduced ? -1 : Math.floor(t / world.wave.period);
+  if (wi !== waveIdx && wi >= 0) { waveIdx = wi; uniforms.uWave.value.set(sensor.x, sensor.y, sensor.z, wi * world.wave.period); }
   if (MODE === "explore") scan(t, 60000, first ? 12000 : 1500, first ? 40 : 3);
   first = false;
 
@@ -590,22 +583,9 @@ const frame = (now) => {
   camera.lookAt(camLook);
   camera.rotateY(-px * 0.04);
 
-  // planned path ahead and a short trail behind
-  const span = world.pathAhead, stepS = Math.max(0.06, span / (MARK - 8));
+  // robot
   let m = 0;
-  const s0 = ROBOT === "bot" ? 0.25 * bot.scale.x : -span * 0.15;
-  for (let s = s0; s < span && m < MARK - 2; s += stepS, m++) {
-    pathAt(travelled + s, tmp);
-    markPos[m * 3] = tmp.x; markPos[m * 3 + 1] = tmp.y + 0.02; markPos[m * 3 + 2] = tmp.z;
-    const lead = s < 0 ? 0.35 * (1 + s / (span * 0.15)) : 1 - smooth(span * 0.4, span, s);
-    markA[m] = 0.85 * lead;
-    markS[m] = 2.6;
-  }
-  // robot: model, or a dot with a halo
-  pathAt(travelled + 0.3, tmp);
-  bot.position.copy(robot);
-  bot.rotation.y = Math.atan2(tmp.x - robot.x, tmp.z - robot.z);
-  if (ROBOT === "dot") for (const [a, s] of [[0.16, 26], [1, 10]]) {
+  for (const [a, s] of [[0.16, 26], [1, 10]]) {
     markPos[m * 3] = robot.x; markPos[m * 3 + 1] = robot.y + 0.05; markPos[m * 3 + 2] = robot.z;
     markA[m] = a; markS[m] = s; m++;
   }

@@ -58,27 +58,27 @@
     <a data-scene="v1" href="#">v1 (canvas)</a>
   </div>
   <div><span>Mode</span>
-    <a data-mode="map" href="#">Map</a>
     <a data-mode="explore" href="#">Exploration</a>
+    <a data-mode="map" href="#">Map</a>
   </div>
-  <div><span>Robot</span>
-    <a data-robot="bot" href="#">TurtleBot</a>
-    <a data-robot="dot" href="#">Dot</a>
+  <div><span>Density</span>
+    <a data-density="coarse" href="#">8 cm</a>
+    <a data-density="fine" href="#">5 cm</a>
   </div>
 </nav>
 
 <script type="module">
   const q = new URLSearchParams(location.search);
   const scene = q.get("scene") || "home";
-  const mode = q.get("mode") || "map";
-  const robot = q.get("robot") || "bot";
+  const mode = q.get("mode") || "explore";
+  const density = q.get("density") || "coarse";
   for (const a of document.querySelectorAll(".lab-bar a")) {
     const p = new URLSearchParams(q);
     if (a.dataset.scene) p.set("scene", a.dataset.scene);
     if (a.dataset.mode) p.set("mode", a.dataset.mode);
-    if (a.dataset.robot) p.set("robot", a.dataset.robot);
+    if (a.dataset.density) p.set("density", a.dataset.density);
     a.href = "?" + p.toString();
-    if (a.dataset.scene === scene || a.dataset.mode === mode || a.dataset.robot === robot) a.setAttribute("aria-current", "true");
+    if (a.dataset.scene === scene || a.dataset.mode === mode || a.dataset.density === density) a.setAttribute("aria-current", "true");
   }
   if (scene === "v1") {
     const s = document.createElement("script");
