@@ -1,17 +1,17 @@
 // Layout variants for testing, chosen in the URL. Add ?lab to show a panel.
-//   name     both | header (name only in the header) | hero (name only in the hero)
-//   nav      static (leaves with the hero) | sticky | reveal (shows when scrolling up)
-//   layout   left | center | grid
-//   preview  off | cards | frames (embeds the page where the site allows it)
-// The defaults are the current site.
+//   name     header (name only in the header) | both | hero (name only in the hero)
+//   nav      reveal (shows when scrolling up) | static (leaves with the hero) | sticky
+//   layout   center | left | grid
+//   preview  cards | off | frames (embeds the page where the site allows it)
+// The first option of each is the site's default.
 
 (() => {
   const q = new URLSearchParams(location.search);
   const OPTIONS = {
-    name: ["both", "header", "hero"],
-    nav: ["static", "sticky", "reveal"],
-    layout: ["left", "center", "grid"],
-    preview: ["off", "cards", "frames"],
+    name: ["header", "both", "hero"],
+    nav: ["reveal", "static", "sticky"],
+    layout: ["center", "left", "grid"],
+    preview: ["cards", "off", "frames"],
   };
   const LABELS = {
     name: { label: "Name", both: "Both", header: "Header only", hero: "Hero only" },
@@ -134,23 +134,47 @@
       card.append(meta);
       card.classList.toggle("has-frame", useFrame);
 
-      // below the link, kept inside the viewport
+      // beside the text block on the right where there is room, level with the
+      // link, so it covers nothing; otherwise below the link
       const r = a.getBoundingClientRect();
       card.classList.add("is-open");
       const w = card.offsetWidth, hgt = card.offsetHeight;
-      let x = Math.min(r.left, innerWidth - w - 16);
-      let y = r.bottom + 10;
-      if (y + hgt > innerHeight - 12) y = r.top - hgt - 10;
-      card.style.transform = `translate(${Math.max(16, x)}px, ${Math.max(12, y)}px)`;
+      const block = a.closest(".about, .section-body");
+      const side = block ? block.getBoundingClientRect().right + 40 : Infinity;
+      let x, y;
+      if (side + w <= innerWidth - 24) {
+        x = side;
+        y = Math.min(Math.max(12, r.top - 8), innerHeight - hgt - 12);
+      } else {
+        x = Math.max(16, Math.min(r.left, innerWidth - w - 16));
+        y = r.bottom + 10;
+        if (y + hgt > innerHeight - 12) y = r.top - hgt - 10;
+      }
+      card.style.transform = `translate(${x}px, ${y}px)`;
     };
     const hide = () => { hideTimer = setTimeout(() => card.classList.remove("is-open"), 80); };
+
+    // open only when the mouse itself moves onto a link and rests there a moment,
+    // not when the page scrolls under a resting mouse
+    let lastScroll = -1e9, pending = 0;
+    addEventListener("scroll", () => {
+      lastScroll = performance.now();
+      clearTimeout(pending);
+      card.classList.remove("is-open");
+    }, { passive: true });
     for (const a of document.querySelectorAll("a[data-preview]")) {
-      a.addEventListener("mouseenter", () => show(a));
-      a.addEventListener("mouseleave", hide);
-      a.addEventListener("focus", () => show(a));
+      a.addEventListener("pointermove", () => {
+        if (card.classList.contains("is-open") && card.dataset.for === a.dataset.preview) return;
+        if (performance.now() - lastScroll < 400) return;
+        clearTimeout(pending);
+        pending = setTimeout(() => {
+          if (a.matches(":hover")) { show(a); card.dataset.for = a.dataset.preview; }
+        }, 220);
+      });
+      a.addEventListener("mouseleave", () => { clearTimeout(pending); hide(); });
+      a.addEventListener("focus", () => { show(a); card.dataset.for = a.dataset.preview; });
       a.addEventListener("blur", hide);
     }
-    addEventListener("scroll", () => card.classList.remove("is-open"), { passive: true });
   }
 
   // ---------- panel ----------
