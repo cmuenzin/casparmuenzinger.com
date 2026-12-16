@@ -62,6 +62,13 @@ a:focus-visible, button:focus-visible {
 
 /* ---------- Navigation ---------- */
 
+/* zero-height anchor: keeps the nav at the top while the hero is in place */
+.nav-anchor {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 6;
+}
 .site-nav {
   position: absolute;
   inset: 0 0 auto 0;
@@ -300,6 +307,125 @@ main { padding: 0 var(--gutter); }
 }
 .page-head p { grid-column: 2; color: var(--graphite); margin: 1rem 0 0; max-width: var(--measure); }
 .cv-page .site-nav { position: absolute; }
+
+/* ---------- Variants (variants.js, ?lab shows a panel) ---------- */
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* name only in the hero: no name in the header */
+.v-name-hero .site-nav .home { visibility: hidden; }
+/* name only in the header: the sentence carries the hero */
+.v-name-header .hero p {
+  margin: 0;
+  max-width: 34rem;
+  font-size: clamp(1.9rem, 3.6vw, 3.1rem);
+  font-weight: 300;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+/* sticky and reveal: the nav is fixed; once scrolled, it gets a paper backdrop
+   that fades out downwards */
+.v-nav-sticky .site-nav,
+.v-nav-reveal .site-nav {
+  position: fixed;
+  transition: transform 0.35s ease;
+}
+.v-nav-sticky .site-nav::before,
+.v-nav-reveal .site-nav::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -1.5rem 0;
+  z-index: -1;
+  background: linear-gradient(to bottom, rgb(246 246 243 / 0.95) 60%, rgb(246 246 243 / 0));
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.site-nav.is-solid::before { opacity: 1; }
+.site-nav.is-hidden { transform: translateY(-110%); }
+@media (prefers-reduced-motion: reduce) {
+  .site-nav, .site-nav::before { transition: none; }
+}
+
+/* sections centered on wide screens */
+.v-layout-center main,
+.v-layout-center .site-footer {
+  max-width: calc(68rem + 2 * var(--gutter));
+  margin-inline: auto;
+}
+
+/* sections in a grid on wide screens */
+@media (min-width: 1100px) {
+  .v-layout-grid .section-body { max-width: none; }
+  .v-layout-grid .entries {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 3rem;
+  }
+  .v-layout-grid #now .entries { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .v-layout-grid .entry,
+  .v-layout-grid .entry:first-child {
+    border-top: 1px solid var(--hairline);
+    padding: 1.25rem 0 1.75rem;
+    align-content: start;
+  }
+}
+
+/* link previews */
+.preview {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  width: 20rem;
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 10px 30px rgb(29 34 32 / 0.08);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease, visibility 0s linear 0.15s;
+}
+.preview.is-open { opacity: 1; visibility: visible; transition: opacity 0.15s ease; }
+.preview.has-frame { width: 25rem; }
+.preview-frame {
+  position: relative;
+  height: 15.625rem;            /* 1280 x 800 at 0.3125 */
+  overflow: hidden;
+  border-bottom: 1px solid var(--hairline);
+  background: #fff;
+}
+.preview-frame iframe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 800px;
+  border: 0;
+  transform: scale(0.3125);
+  transform-origin: 0 0;
+}
+.preview-meta { padding: 0.75rem 0.9rem 0.85rem; display: grid; gap: 0.15rem; }
+.preview-host { color: var(--graphite); font-size: 0.8rem; }
+.preview-meta strong { font-weight: 600; }
+.preview-meta p { margin: 0.25rem 0 0; color: var(--graphite); }
+
+.variant-bar {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 30;
+  display: grid; gap: 0.35rem; padding: 0.7rem 0.9rem;
+  background: rgb(246 246 243 / 0.94); border: 1px solid var(--hairline);
+  font-size: 0.85rem; line-height: 1.3;
+}
+.variant-bar div { display: flex; gap: 0.8rem; }
+.variant-bar span { color: var(--graphite); width: 4.5rem; }
+.variant-bar a { text-decoration: none; color: var(--graphite); }
+.variant-bar a[aria-current] { color: var(--green); text-decoration: underline; }
 
 /* ---------- Small screens ---------- */
 
