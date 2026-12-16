@@ -68,9 +68,9 @@
     <a data-density="5" href="#">5 cm</a>
   </div>
   <div><span>Path</span>
-    <a data-guide="cells" href="#">Cells</a>
-    <a data-guide="vector" href="#">Vector</a>
     <a data-guide="goal" href="#">Goal</a>
+    <a data-guide="waypoints" href="#">Waypoints</a>
+    <a data-guide="vector" href="#">Vector</a>
     <a data-guide="none" href="#">None</a>
   </div>
 </nav>
@@ -79,8 +79,8 @@
   const q = new URLSearchParams(location.search);
   const scene = q.get("scene") || "home";
   const mode = q.get("mode") || "explore";
-  const density = q.get("density") || "8";
-  const guide = q.get("guide") || "cells";
+  const density = q.get("density") || "7";
+  const guide = q.get("guide") || "goal";
   for (const a of document.querySelectorAll(".lab-bar a")) {
     const p = new URLSearchParams(q);
     if (a.dataset.scene) p.set("scene", a.dataset.scene);

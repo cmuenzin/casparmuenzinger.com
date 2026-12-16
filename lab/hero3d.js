@@ -15,8 +15,8 @@ const q = new URLSearchParams(location.search);
 const SCENE = q.get("scene") === "hills" ? "hills" : "home";
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MODE = q.get("mode") === "map" || reduced ? "map" : "explore";
-const DCM = [5, 6, 7, 8].includes(+q.get("density")) ? +q.get("density") : 8;   // point spacing in cm
-const GUIDE = ["cells", "vector", "goal", "none"].includes(q.get("guide")) ? q.get("guide") : "cells";
+const DCM = [5, 6, 7, 8].includes(+q.get("density")) ? +q.get("density") : 7;   // point spacing in cm
+const GUIDE = ["waypoints", "vector", "goal", "none"].includes(q.get("guide")) ? q.get("guide") : "goal";
 
 let seed = 5;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -253,12 +253,12 @@ if (SCENE === "home") {
   world = {
     // rooms in turn: living room, kitchen, office, bedroom, back through the hall
     // a small loop in each room instead of turning on the spot
-    goals: HOME_GOALS,
+    goals: [[8.4, 3.4], [7.8, 8.5], [2.2, 8.9], [3.0, 2.3]],   // one per room, for the goal guide
     path: planLoop(HOME_GOALS, 0, 0, 10, 10, 0.24),
     speed: 0.5, range: 9, sensorH: 0.45, elev: [-0.55, 0.5],
     cam: { heading: true, back: 4.6, up: 4.4, ahead: 2.0, lookUp: 0.3 },
-    wave: { period: 3.6, speed: 2.4, amp: 0.06, band: 0.26 },
-    cell: 0.3,
+    wave: { period: 3.6, speed: 2.4, amp: 0.03, band: 0.42 },
+    cell: 0.3, ring: 0.2, pin: 0.45,
     fog: [1.5, 3.5, 15, 23],
     size: 0.045,
     ground: () => 0,
@@ -312,8 +312,8 @@ if (SCENE === "home") {
     path, speed: 1.3, range: 34, sensorH: 0.9, elev: [-0.4, 0.3],
     cam: { back: 8, up: 2.8, ahead: 8, lookUp: 0.6, toRobot: 0.55 },
     goals: path.filter((_, k) => k % 6 === 0),
-    wave: { period: 3.6, speed: 9, amp: 0.25, band: 0.32 },
-    cell: 1.2,
+    wave: { period: 3.6, speed: 9, amp: 0.12, band: 0.42 },
+    cell: 1.2, ring: 0.8, pin: 1.8,
     fog: [3, 12, 32, 56],
     size: 0.16,
     ground: meshH,
@@ -394,9 +394,10 @@ const cloudMat = new THREE.ShaderMaterial({
         float tau = uTime - w.w - r / uWaveP.x;      // time since the front passed
         if (tau > 0.0 && tau < uWaveP.w && r < uWaveP.z) {
           float fall = sqrt(1.0 - r / uWaveP.z);
-          float bump = sin(3.14159 * tau / uWaveP.w);   // up once and back down
+          float bump = sin(3.14159 * tau / uWaveP.w);   // up once and back down, slowly
           p.y += uWaveP.y * bump * fall;
-          env = max(env, bump * fall);
+          float glow = tau < 0.22 ? sin(3.14159 * tau / 0.22) : 0.0;   // narrow bright front
+          env = max(env, glow * fall);
         }
       }
       vWave = env;
@@ -483,15 +484,41 @@ arrow.frustumCulled = false;
 arrow.visible = GUIDE === "vector";
 scene.add(arrow);
 
-// guide data: occupancy cells the path runs through, and where each goal lies on the path
+// goal pin: a ring lying on the floor and a thin stem, drawn as lines in the world
+const makeGoal = () => {
+  const mat = new THREE.LineBasicMaterial({ color: 0x004225, transparent: true, opacity: 0, depthTest: false });
+  const ringPts = [];
+  for (let k = 0; k < 64; k++) { const a = (k / 64) * Math.PI * 2; ringPts.push(Math.cos(a), 0, Math.sin(a)); }
+  const ringGeo = new THREE.BufferGeometry();
+  ringGeo.setAttribute("position", new THREE.Float32BufferAttribute(ringPts, 3));
+  const ring = new THREE.LineLoop(ringGeo, mat);
+  const stemGeo = new THREE.BufferGeometry();
+  stemGeo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0], 3));
+  const stem = new THREE.Line(stemGeo, mat);
+  const g = new THREE.Group();
+  g.add(ring, stem);
+  g.userData = { ring, stem, mat };
+  g.visible = false;
+  scene.add(g);
+  return g;
+};
+const goalNext = makeGoal(), goalPrev = makeGoal();
+const placeGoal = (g, [, x, z], opacity, scale) => {
+  g.visible = opacity > 0.01;
+  if (!g.visible) return;
+  g.position.set(x, world.ground(x, z) + 0.015, z);
+  g.userData.ring.scale.setScalar(world.ring * scale);
+  g.userData.stem.scale.set(1, world.pin, 1);
+  g.userData.mat.opacity = opacity;
+};
+
+// guide data: waypoints at a fixed spacing on the path, and where each goal lies on it
 const guideCells = [], guideGoals = [];
 {
-  const C = world.cell;
-  let last = "";
-  for (let sA = 0; sA < PATH_LEN; sA += 0.02) {
-    const pt = pathAt(sA);
-    const i = Math.floor(pt.x / C), j = Math.floor(pt.z / C), key = i + "," + j;
-    if (key !== last) { guideCells.push([sA, (i + 0.5) * C, (j + 0.5) * C]); last = key; }
+  const C = world.cell, n = Math.round(PATH_LEN / C);
+  for (let k = 0; k < n; k++) {
+    const sA = (k / n) * PATH_LEN, pt = pathAt(sA);
+    guideCells.push([sA, pt.x, pt.z]);
   }
   for (const [gx, gz] of world.goals) {
     let best = 0, bd = Infinity;
@@ -499,7 +526,8 @@ const guideCells = [], guideGoals = [];
       const pt = pathAt(sA), dd = (pt.x - gx) ** 2 + (pt.z - gz) ** 2;
       if (dd < bd) { bd = dd; best = sA; }
     }
-    guideGoals.push([best, gx, gz]);
+    const bp = pathAt(best);
+    guideGoals.push([best, bp.x, bp.z]);   // on the path, so the robot drives right over it
   }
   guideGoals.sort((a, b) => a[0] - b[0]);
 }
@@ -649,8 +677,8 @@ const frame = (now) => {
   };
   const ahead = (sA) => ((sA - travelled) % PATH_LEN + PATH_LEN * 1.5) % PATH_LEN - PATH_LEN * 0.5;
 
-  // guide: occupancy cells ahead, fixed in the world; they fade in ahead and out once passed
-  if (GUIDE === "cells") {
+  // guide: waypoints on the path ahead, fixed in the world; they fade in ahead and out once passed
+  if (GUIDE === "waypoints") {
     const C = world.cell;
     for (const [sA, x, z] of guideCells) {
       const ds = ahead(sA);
@@ -659,13 +687,20 @@ const frame = (now) => {
       mark(x, world.ground(x, z) + 0.02, z, 0.75 * a, 4);
     }
   }
-  // guide: next goal as a small ring on the floor
+  // guide: the next goal as a pin on the floor; the goal just reached widens and fades
   if (GUIDE === "goal") {
-    let g = guideGoals.find(([sA]) => ahead(sA) > 0.05);
-    if (!g) g = guideGoals[0];
-    const [sA, x, z] = g, ds = ahead(sA);
-    mark(x, world.ground(x, z) + 0.02, z, 0.8 * Math.min(1, ds / 0.6 + 0.2), 22, 1);
-    mark(x, world.ground(x, z) + 0.02, z, 0.8, 4);
+    const fwd = (sA) => ((sA - travelled) % PATH_LEN + PATH_LEN) % PATH_LEN;
+    let next = guideGoals[0], prev = guideGoals[0];
+    for (const g of guideGoals) {
+      if (fwd(g[0]) < fwd(next[0])) next = g;
+      if (fwd(g[0]) > fwd(prev[0])) prev = g;
+    }
+    const sinceReached = (PATH_LEN - fwd(prev[0])) / world.speed;    // seconds
+    const grow = smooth(0, 0.8, sinceReached);
+    placeGoal(goalNext, next, 0.85 * grow, 0.75 + 0.25 * grow);
+    const fade = 1 - smooth(0, 0.9, sinceReached);
+    placeGoal(goalPrev, prev, 0.85 * fade, 1 + 0.5 * (1 - fade));
+    if (grow > 0) mark(next[1], world.ground(next[1], next[2]) + world.pin + 0.01, next[2], 0.85 * grow, 4.5);
   }
   // guide: heading vector
   if (GUIDE === "vector") {
@@ -684,7 +719,7 @@ const frame = (now) => {
   const since = t - uniforms.uWave.value.w;
   if (!reduced && since >= 0 && since < 0.7) {
     const e = since / 0.7;
-    mark(robot.x, robot.y + 0.05, robot.z, 0.7 * (1 - e) * (1 - e), 12 + 60 * Math.sqrt(e), 1);
+    mark(robot.x, robot.y + 0.05, robot.z, 0.28 * (1 - e) * (1 - e), 12 + 30 * Math.sqrt(e), 1);
   }
   mark(robot.x, robot.y + 0.05, robot.z, 0.16, 26);
   mark(robot.x, robot.y + 0.05, robot.z, 1, 10);
@@ -705,4 +740,4 @@ new IntersectionObserver(([e]) => { visible = e.isIntersecting; visible ? start(
 document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
 
 if (reduced) { travelled = PATH_LEN * 0.1; frame(performance.now()); } else start();
-window.__hero = { N, PATH_LEN, curve, boxes };
+window.__hero = { N, PATH_LEN, curve, boxes, guideGoals };
