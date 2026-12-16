@@ -15,7 +15,8 @@ const q = new URLSearchParams(location.search);
 const SCENE = q.get("scene") === "hills" ? "hills" : "home";
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MODE = q.get("mode") === "map" || reduced ? "map" : "explore";
-const FINE = q.get("density") === "fine";   // 5 cm instead of 8 cm spacing
+const DCM = [5, 6, 7, 8].includes(+q.get("density")) ? +q.get("density") : 8;   // point spacing in cm
+const GUIDE = ["cells", "vector", "goal", "none"].includes(q.get("guide")) ? q.get("guide") : "cells";
 
 let seed = 5;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -44,7 +45,7 @@ const quad = (o, u, v, step, shade) => {
 
 // axis-aligned box from (x0, y0, z0) to (x1, y1, z1); bottom face left out
 const boxes = [];   // footprints for the path planner
-const box = (x0, y0, z0, x1, y1, z1, step = FINE ? 0.045 : 0.06, shade = 0.9) => {
+const box = (x0, y0, z0, x1, y1, z1, step = 0.006 * DCM + 0.015, shade = 0.9) => {
   boxes.push([x0, y0, z0, x1, y1, z1]);
   const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
   quad([x0, y1, z0], [dx, 0, 0], [0, 0, dz], step, shade);            // top
@@ -160,9 +161,12 @@ const planLoop = (goals, x0, z0, x1, z1, radius) => {
 
 let world;   // { path: [[x, z]...], speed, range, sensorH, elev: [min, max], cam, fog, ground(x, z) }
 
+const HOME_GOALS = [[3.0, 2.3], [7.6, 1.6], [8.4, 3.4], [6.9, 7.6], [7.8, 8.5], [8.4, 7.4],
+                    [1.5, 7.7], [2.2, 8.9], [2.8, 7.4], [2.6, 3.4]];
+
 if (SCENE === "home") {
   // ---------- apartment, 10 x 10 m, no ceiling ----------
-  const H = 2.5, T = 0.12, S = FINE ? 0.05 : 0.08, WS = 0.72;
+  const H = 2.5, T = 0.12, S = DCM / 100, WS = 0.72;
   const wall = (shade) => (x0, z0, x1, z1) => box(x0, 0, z0, x1, H, z1, S, shade);
   // wall along x at z, from xa to xb, with openings [from, to, bottom, top]
   const wallX = (z, xa, xb, holes = []) => {
@@ -189,7 +193,7 @@ if (SCENE === "home") {
   const WIN = (a, b) => [a, b, 0.9, 2.1];
 
   // floor
-  quad([0, 0, 0], [10, 0, 0], [0, 0, 10], FINE ? 0.06 : 0.08, 0.55);
+  quad([0, 0, 0], [10, 0, 0], [0, 0, 10], 0.0067 * DCM + 0.027, 0.55);
   // outer walls with windows
   wallX(0, 0, 10, [WIN(1.2, 2.6), WIN(3.6, 5.0), WIN(7.0, 8.6)]);
   wallX(10, 0, 10, [WIN(1.4, 2.8), WIN(6.6, 8.2)]);
@@ -248,18 +252,20 @@ if (SCENE === "home") {
 
   world = {
     // rooms in turn: living room, kitchen, office, bedroom, back through the hall
-    path: planLoop([[3.0, 2.3], [7.6, 1.6], [8.4, 3.4], [7.0, 8.0], [8.3, 8.0], [2.2, 8.2],
-                    [2.4, 7.2], [3.8, 5.8], [2.6, 3.4]], 0, 0, 10, 10, 0.24),
+    // a small loop in each room instead of turning on the spot
+    goals: HOME_GOALS,
+    path: planLoop(HOME_GOALS, 0, 0, 10, 10, 0.24),
     speed: 0.5, range: 9, sensorH: 0.45, elev: [-0.55, 0.5],
     cam: { heading: true, back: 4.6, up: 4.4, ahead: 2.0, lookUp: 0.3 },
-    wave: { period: 2.6, speed: 5, amp: 0.035 },
+    wave: { period: 3.6, speed: 2.4, amp: 0.06, band: 0.26 },
+    cell: 0.3,
     fog: [1.5, 3.5, 15, 23],
     size: 0.045,
     ground: () => 0,
   };
 } else {
   // ---------- hills: rolling ground around a closed loop ----------
-  const R = 24, EXT = 64, STEP = FINE ? 0.22 : 0.32, SEG = 0.8;
+  const R = 24, EXT = 64, STEP = 0.0333 * DCM + 0.053, SEG = 0.8;
   const loop = (a) => {
     const r = R + 3.5 * Math.sin(3 * a + 0.4) + 1.8 * Math.sin(5 * a + 2.0);
     return [r * Math.cos(a), r * Math.sin(a) * 0.8];
@@ -305,7 +311,9 @@ if (SCENE === "home") {
   world = {
     path, speed: 1.3, range: 34, sensorH: 0.9, elev: [-0.4, 0.3],
     cam: { back: 8, up: 2.8, ahead: 8, lookUp: 0.6, toRobot: 0.55 },
-    wave: { period: 2.6, speed: 18, amp: 0.12 },
+    goals: path.filter((_, k) => k % 6 === 0),
+    wave: { period: 3.6, speed: 9, amp: 0.25, band: 0.32 },
+    cell: 1.2,
     fog: [3, 12, 32, 56],
     size: 0.16,
     ground: meshH,
@@ -357,7 +365,8 @@ const uniforms = {
   uGlobal: { value: 1 },
   uDPR: { value: 1 },
   uWave: { value: new THREE.Vector4(0, 0, 0, -100) },
-  uWaveP: { value: new THREE.Vector3(world.wave.speed, world.wave.amp, world.range) },
+  uWave2: { value: new THREE.Vector4(0, 0, 0, -100) },
+  uWaveP: { value: new THREE.Vector4(world.wave.speed, world.wave.amp, world.range, world.wave.band) },
 };
 const cloudMat = new THREE.ShaderMaterial({
   uniforms,
@@ -369,7 +378,8 @@ const cloudMat = new THREE.ShaderMaterial({
     uniform float uTime, uScale, uSize, uGlobal, uDPR;
     uniform vec4 uFog;
     uniform vec4 uWave;    // origin of the current measurement, time it was sent
-    uniform vec3 uWaveP;   // speed, amplitude, range
+    uniform vec4 uWave2;   // the one before, still travelling
+    uniform vec4 uWaveP;   // speed, amplitude, range, band (s)
     varying float vA;
     varying float vFresh;
     varying float vWave;
@@ -377,12 +387,17 @@ const cloudMat = new THREE.ShaderMaterial({
       // the measurement travels outwards as a wave; where it passes, points
       // swing once, briefly and gently, along the direction away from the robot
       vec3 p = position;
-      float r = distance(p, uWave.xyz);
-      float tau = uTime - uWave.w - r / uWaveP.x;
       float env = 0.0;
-      if (tau > 0.0 && tau < 0.8 && r < uWaveP.z) {
-        env = exp(-tau * 6.0) * (1.0 - r / uWaveP.z);
-        p += normalize(p - uWave.xyz) * uWaveP.y * env * sin(tau * 18.85);
+      for (int k = 0; k < 2; k++) {
+        vec4 w = k == 0 ? uWave : uWave2;
+        float r = distance(p, w.xyz);
+        float tau = uTime - w.w - r / uWaveP.x;      // time since the front passed
+        if (tau > 0.0 && tau < uWaveP.w && r < uWaveP.z) {
+          float fall = sqrt(1.0 - r / uWaveP.z);
+          float bump = sin(3.14159 * tau / uWaveP.w);   // up once and back down
+          p.y += uWaveP.y * bump * fall;
+          env = max(env, bump * fall);
+        }
       }
       vWave = env;
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
@@ -410,18 +425,21 @@ const cloudMat = new THREE.ShaderMaterial({
       vec3 graphite = vec3(78.0, 84.0, 81.0) / 255.0;
       vec3 green = vec3(0.0, 66.0, 37.0) / 255.0;
       vec3 c = mix(graphite, green, 0.55 * vFresh);
-      gl_FragColor = vec4(c, vA * (0.42 + 0.4 * vFresh + 0.22 * vWave));
+      c = mix(c, green, 0.6 * vWave);
+      gl_FragColor = vec4(c, vA * (0.42 + 0.4 * vFresh + 1.1 * vWave));
     }`,
 });
 scene.add(new THREE.Points(cloudGeo, cloudMat));
 
-// the robot: a round green dot with a soft halo
-const MARK = 2;
+// the robot (a dot with a halo and a ring when it sends) and the guide markers
+const MARK = 64;
 const markPos = new Float32Array(MARK * 3), markA = new Float32Array(MARK), markS = new Float32Array(MARK);
 const markGeo = new THREE.BufferGeometry();
 markGeo.setAttribute("position", new THREE.BufferAttribute(markPos, 3).setUsage(THREE.DynamicDrawUsage));
 markGeo.setAttribute("aA", new THREE.BufferAttribute(markA, 1).setUsage(THREE.DynamicDrawUsage));
 markGeo.setAttribute("aS", new THREE.BufferAttribute(markS, 1).setUsage(THREE.DynamicDrawUsage));
+const markR = new Float32Array(MARK);
+markGeo.setAttribute("aRing", new THREE.BufferAttribute(markR, 1).setUsage(THREE.DynamicDrawUsage));
 const markMat = new THREE.ShaderMaterial({
   uniforms: { uDPR: { value: 1 }, uGlobal: uniforms.uGlobal },
   transparent: true,
@@ -430,18 +448,24 @@ const markMat = new THREE.ShaderMaterial({
   vertexShader: /* glsl */ `
     attribute float aA;
     attribute float aS;
+    attribute float aRing;
     uniform float uDPR, uGlobal;
     varying float vA;
+    varying float vRing;
     void main() {
       vA = aA * uGlobal;
+      vRing = aRing;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       gl_PointSize = aS * uDPR;
     }`,
   fragmentShader: /* glsl */ `
     varying float vA;
+    varying float vRing;
     void main() {
       float r = length(gl_PointCoord - 0.5) * 2.0;
-      float a = vA * (1.0 - smoothstep(0.75, 1.0, r));
+      float disk = 1.0 - smoothstep(0.75, 1.0, r);
+      float ring = 1.0 - smoothstep(0.0, 0.12, abs(r - 0.86));
+      float a = vA * mix(disk, ring, vRing);
       if (a < 0.005) discard;
       gl_FragColor = vec4(0.0, 66.0 / 255.0, 37.0 / 255.0, a);
     }`,
@@ -449,6 +473,36 @@ const markMat = new THREE.ShaderMaterial({
 const marks = new THREE.Points(markGeo, markMat);
 marks.frustumCulled = false;   // positions change every frame
 scene.add(marks);
+
+// heading vector: a short arrow on the floor
+const arrowPos = new Float32Array(6 * 3);
+const arrowGeo = new THREE.BufferGeometry();
+arrowGeo.setAttribute("position", new THREE.BufferAttribute(arrowPos, 3).setUsage(THREE.DynamicDrawUsage));
+const arrow = new THREE.LineSegments(arrowGeo, new THREE.LineBasicMaterial({ color: 0x004225, transparent: true, opacity: 0.8, depthTest: false }));
+arrow.frustumCulled = false;
+arrow.visible = GUIDE === "vector";
+scene.add(arrow);
+
+// guide data: occupancy cells the path runs through, and where each goal lies on the path
+const guideCells = [], guideGoals = [];
+{
+  const C = world.cell;
+  let last = "";
+  for (let sA = 0; sA < PATH_LEN; sA += 0.02) {
+    const pt = pathAt(sA);
+    const i = Math.floor(pt.x / C), j = Math.floor(pt.z / C), key = i + "," + j;
+    if (key !== last) { guideCells.push([sA, (i + 0.5) * C, (j + 0.5) * C]); last = key; }
+  }
+  for (const [gx, gz] of world.goals) {
+    let best = 0, bd = Infinity;
+    for (let sA = 0; sA < PATH_LEN; sA += 0.05) {
+      const pt = pathAt(sA), dd = (pt.x - gx) ** 2 + (pt.z - gz) ** 2;
+      if (dd < bd) { bd = dd; best = sA; }
+    }
+    guideGoals.push([best, gx, gz]);
+  }
+  guideGoals.sort((a, b) => a[0] - b[0]);
+}
 
 // ---------------------------------------------------------------- exploration
 const order = new Uint32Array(N);
@@ -546,7 +600,11 @@ const frame = (now) => {
   sensor.set(robot.x, robot.y + world.sensorH, robot.z);
   // a new measurement at a low rate, sent from the sensor as a wave
   const wi = reduced ? -1 : Math.floor(t / world.wave.period);
-  if (wi !== waveIdx && wi >= 0) { waveIdx = wi; uniforms.uWave.value.set(sensor.x, sensor.y, sensor.z, wi * world.wave.period); }
+  if (wi !== waveIdx && wi >= 0) {
+    waveIdx = wi;
+    uniforms.uWave2.value.copy(uniforms.uWave.value);
+    uniforms.uWave.value.set(sensor.x, sensor.y, sensor.z, wi * world.wave.period);
+  }
   if (MODE === "explore") scan(t, 60000, first ? 12000 : 1500, first ? 40 : 3);
   first = false;
 
@@ -583,14 +641,55 @@ const frame = (now) => {
   camera.lookAt(camLook);
   camera.rotateY(-px * 0.04);
 
-  // robot
   let m = 0;
-  for (const [a, s] of [[0.16, 26], [1, 10]]) {
-    markPos[m * 3] = robot.x; markPos[m * 3 + 1] = robot.y + 0.05; markPos[m * 3 + 2] = robot.z;
-    markA[m] = a; markS[m] = s; m++;
+  const mark = (x, y, z, a, size, ring = 0) => {
+    if (m >= MARK) return;
+    markPos[m * 3] = x; markPos[m * 3 + 1] = y; markPos[m * 3 + 2] = z;
+    markA[m] = a; markS[m] = size; markR[m] = ring; m++;
+  };
+  const ahead = (sA) => ((sA - travelled) % PATH_LEN + PATH_LEN * 1.5) % PATH_LEN - PATH_LEN * 0.5;
+
+  // guide: occupancy cells ahead, fixed in the world; they fade in ahead and out once passed
+  if (GUIDE === "cells") {
+    const C = world.cell;
+    for (const [sA, x, z] of guideCells) {
+      const ds = ahead(sA);
+      if (ds < -C * 1.5 || ds > C * 7) continue;
+      const a = ds < 0 ? 1 + ds / (C * 1.5) : 1 - smooth(C * 4, C * 7, ds);
+      mark(x, world.ground(x, z) + 0.02, z, 0.75 * a, 4);
+    }
   }
+  // guide: next goal as a small ring on the floor
+  if (GUIDE === "goal") {
+    let g = guideGoals.find(([sA]) => ahead(sA) > 0.05);
+    if (!g) g = guideGoals[0];
+    const [sA, x, z] = g, ds = ahead(sA);
+    mark(x, world.ground(x, z) + 0.02, z, 0.8 * Math.min(1, ds / 0.6 + 0.2), 22, 1);
+    mark(x, world.ground(x, z) + 0.02, z, 0.8, 4);
+  }
+  // guide: heading vector
+  if (GUIDE === "vector") {
+    pathAt(travelled + 0.3, tmp);
+    const hx = tmp.x - robot.x, hz = tmp.z - robot.z, hl = Math.hypot(hx, hz) || 1;
+    const ux = hx / hl, uz = hz / hl, L = SCENE === "hills" ? 2.4 : 0.7, y = robot.y + 0.03;
+    const tipX = robot.x + ux * L, tipZ = robot.z + uz * L, hb = L * 0.22;
+    const seg = [robot.x + ux * 0.15, y, robot.z + uz * 0.15, tipX, y, tipZ,
+      tipX, y, tipZ, tipX - (ux * 0.9 - uz * 0.5) * hb, y, tipZ - (uz * 0.9 + ux * 0.5) * hb,
+      tipX, y, tipZ, tipX - (ux * 0.9 + uz * 0.5) * hb, y, tipZ - (uz * 0.9 - ux * 0.5) * hb];
+    arrowPos.set(seg);
+    arrowGeo.attributes.position.needsUpdate = true;
+  }
+
+  // robot: halo and core, plus a ring that leaves the dot when a measurement is sent
+  const since = t - uniforms.uWave.value.w;
+  if (!reduced && since >= 0 && since < 0.7) {
+    const e = since / 0.7;
+    mark(robot.x, robot.y + 0.05, robot.z, 0.7 * (1 - e) * (1 - e), 12 + 60 * Math.sqrt(e), 1);
+  }
+  mark(robot.x, robot.y + 0.05, robot.z, 0.16, 26);
+  mark(robot.x, robot.y + 0.05, robot.z, 1, 10);
   markGeo.setDrawRange(0, m);
-  for (const n of ["position", "aA", "aS"]) markGeo.attributes[n].needsUpdate = true;
+  for (const n of ["position", "aA", "aS", "aRing"]) markGeo.attributes[n].needsUpdate = true;
 
   renderer.render(scene, camera);
 };

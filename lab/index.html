@@ -62,8 +62,16 @@
     <a data-mode="map" href="#">Map</a>
   </div>
   <div><span>Density</span>
-    <a data-density="coarse" href="#">8 cm</a>
-    <a data-density="fine" href="#">5 cm</a>
+    <a data-density="8" href="#">8 cm</a>
+    <a data-density="7" href="#">7 cm</a>
+    <a data-density="6" href="#">6 cm</a>
+    <a data-density="5" href="#">5 cm</a>
+  </div>
+  <div><span>Path</span>
+    <a data-guide="cells" href="#">Cells</a>
+    <a data-guide="vector" href="#">Vector</a>
+    <a data-guide="goal" href="#">Goal</a>
+    <a data-guide="none" href="#">None</a>
   </div>
 </nav>
 
@@ -71,14 +79,16 @@
   const q = new URLSearchParams(location.search);
   const scene = q.get("scene") || "home";
   const mode = q.get("mode") || "explore";
-  const density = q.get("density") || "coarse";
+  const density = q.get("density") || "8";
+  const guide = q.get("guide") || "cells";
   for (const a of document.querySelectorAll(".lab-bar a")) {
     const p = new URLSearchParams(q);
     if (a.dataset.scene) p.set("scene", a.dataset.scene);
     if (a.dataset.mode) p.set("mode", a.dataset.mode);
     if (a.dataset.density) p.set("density", a.dataset.density);
+    if (a.dataset.guide) p.set("guide", a.dataset.guide);
     a.href = "?" + p.toString();
-    if (a.dataset.scene === scene || a.dataset.mode === mode || a.dataset.density === density) a.setAttribute("aria-current", "true");
+    if (a.dataset.scene === scene || a.dataset.mode === mode || a.dataset.density === density || a.dataset.guide === guide) a.setAttribute("aria-current", "true");
   }
   if (scene === "v1") {
     const s = document.createElement("script");
