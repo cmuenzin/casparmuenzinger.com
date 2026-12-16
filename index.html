@@ -23,6 +23,7 @@
 </head>
 <body>
 
+<div class="stage">
 <header class="hero">
   <canvas id="cloud" aria-hidden="true" data-hero="scene=home&amp;mode=explore&amp;density=7&amp;guide=goal"></canvas>
 
@@ -44,32 +45,32 @@
   </div>
 </header>
 
-<main>
-
-  <section class="section" id="about" aria-labelledby="about-h">
-    <h2 id="about-h">About</h2>
-    <div class="about">
-      <div class="section-body">
-        <p class="lead">I've always liked mechanical systems, and I'm convinced they deserve a brain.</p>
-        <p>That is why I'm doing my master's in
-          <a href="https://www.b-it-center.de/study-programs/autonomous-systems/">Autonomous Systems</a>
-          at Hochschule Bonn-Rhein-Sieg. I'm most interested in robots that understand
-          instructions in the context of their surroundings: robot learning, imitation
-          learning and vision-language-action models. Software for hardware, rather than
-          new hardware.</p>
-        <p>I took a detour to get here. I started in electrical engineering, switched to
-          business informatics and wrote my thesis on reinforcement learning for train
-          dispatching. Along the way I worked with supply chain data at REWE Group and
-          joined <a href="https://zentras-systems.com/">Zentras</a>, a medtech startup,
-          as its first engineer. The live documentation software we built for
-          interventional neuroradiology is now in clinical use at Charité Berlin and
-          University Hospital Cologne.</p>
-        <p>What I care about most is building something that solves a real problem for
-          someone. Robotics is where I want to do that next.</p>
-      </div>
-      <img class="portrait" src="assets/portrait.jpg" alt="Portrait of Caspar Münzinger" width="460" height="460">
+<section class="about-over" id="about" aria-label="About">
+  <div class="about">
+    <div class="section-body">
+      <p class="lead">I've always liked mechanical systems, and I'm convinced they deserve a brain.</p>
+      <p>That is why I'm doing my master's in
+        <a href="https://www.b-it-center.de/study-programs/autonomous-systems/">Autonomous Systems</a>
+        at Hochschule Bonn-Rhein-Sieg. I'm most interested in robots that understand
+        instructions in the context of their surroundings: robot learning, imitation
+        learning and vision-language-action models. Software for hardware, rather than
+        new hardware.</p>
+      <p>I took a detour to get here. I started in electrical engineering, switched to
+        business informatics and wrote my thesis on reinforcement learning for train
+        dispatching. Along the way I worked with supply chain data at REWE Group and
+        joined <a href="https://zentras-systems.com/">Zentras</a>, a medtech startup,
+        as its first engineer. The live documentation software we built for
+        interventional neuroradiology is now in clinical use at Charité Berlin and
+        University Hospital Cologne.</p>
+      <p>What I care about most is building something that solves a real problem for
+        someone. Robotics is where I want to do that next.</p>
     </div>
-  </section>
+    <img class="portrait" src="assets/portrait.jpg" alt="Portrait of Caspar Münzinger" width="460" height="460">
+  </div>
+</section>
+</div>
+
+<main>
 
   <section class="section" id="now" aria-labelledby="now-h">
     <h2 id="now-h">Now</h2>
@@ -158,5 +159,19 @@
   if (webgl) import("./hero3d.js").catch(fallback); else fallback();
 </script>
 <script nomodule src="hero.js"></script>
+<script>
+  // the name fades out as the about text comes up over the hero
+  (() => {
+    const t = document.querySelector(".hero-text");
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const update = () => {
+      const p = Math.min(1, Math.max(0, scrollY / (innerHeight * 0.5)));
+      t.style.opacity = 1 - p;
+      if (!still) t.style.transform = `translateY(${-1.5 * p}rem)`;
+    };
+    addEventListener("scroll", update, { passive: true });
+    update();
+  })();
+</script>
 </body>
 </html>
