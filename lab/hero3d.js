@@ -15,6 +15,7 @@ const q = new URLSearchParams(location.search);
 const SCENE = q.get("scene") === "hills" ? "hills" : "home";
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MODE = q.get("mode") === "explore" && !reduced ? "explore" : "map";
+const ROBOT = q.get("robot") === "dot" ? "dot" : "bot";
 
 let seed = 5;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -42,13 +43,119 @@ const quad = (o, u, v, step, shade) => {
 };
 
 // axis-aligned box from (x0, y0, z0) to (x1, y1, z1); bottom face left out
+const boxes = [];   // footprints for the path planner
 const box = (x0, y0, z0, x1, y1, z1, step = 0.06, shade = 0.9) => {
+  boxes.push([x0, y0, z0, x1, y1, z1]);
   const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
   quad([x0, y1, z0], [dx, 0, 0], [0, 0, dz], step, shade);            // top
   quad([x0, y0, z0], [dx, 0, 0], [0, dy, 0], step, shade);            // front
   quad([x0, y0, z1], [dx, 0, 0], [0, dy, 0], step, shade);            // back
   quad([x0, y0, z0], [0, 0, dz], [0, dy, 0], step, shade);            // left
   quad([x1, y0, z0], [0, 0, dz], [0, dy, 0], step, shade);            // right
+};
+
+// ---------------------------------------------------------------- planner
+// Occupancy grid from everything that reaches below 1 m, a brushfire distance
+// map for clearance, A* between goals with a cost that keeps the robot away
+// from walls, then a light smoothing that never leaves free space.
+const planLoop = (goals, x0, z0, x1, z1, radius) => {
+  const RES = 0.05;
+  const nx = Math.round((x1 - x0) / RES), nz = Math.round((z1 - z0) / RES);
+  const idx = (i, j) => i * nz + j;
+  const dist = new Float32Array(nx * nz).fill(Infinity);
+  const queue = [];
+  for (const [bx0, by0, bz0, bx1, , bz1] of boxes) {
+    if (by0 > 1.0) continue;
+    const i0 = Math.max(0, Math.floor((bx0 - x0) / RES)), i1 = Math.min(nx - 1, Math.floor((bx1 - x0) / RES));
+    const j0 = Math.max(0, Math.floor((bz0 - z0) / RES)), j1 = Math.min(nz - 1, Math.floor((bz1 - z0) / RES));
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      if (dist[idx(i, j)] !== 0) { dist[idx(i, j)] = 0; queue.push(i, j); }
+    }
+  }
+  // brushfire (8-connected, approximate euclidean)
+  const nb = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+  for (let h = 0; h < queue.length; h += 2) {
+    const i = queue[h], j = queue[h + 1], d = dist[idx(i, j)];
+    for (const [di, dj, w] of nb) {
+      const a = i + di, b = j + dj;
+      if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
+      const nd = d + w * RES;
+      if (nd < dist[idx(a, b)] - 1e-6) { dist[idx(a, b)] = nd; queue.push(a, b); }
+    }
+  }
+  const free = (i, j) => i >= 0 && j >= 0 && i < nx && j < nz && dist[idx(i, j)] > radius;
+  const cost = (i, j) => 1 + 6 * Math.max(0, 0.55 - dist[idx(i, j)]) / 0.55;
+  const toCell = ([x, z]) => [Math.round((x - x0) / RES), Math.round((z - z0) / RES)];
+
+  const astar = (s, g) => {
+    const N = nx * nz, gScore = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1);
+    const heap = [];   // [f, cell]
+    const push = (f, c) => {
+      heap.push([f, c]);
+      for (let k = heap.length - 1; k > 0;) {
+        const p = (k - 1) >> 1;
+        if (heap[p][0] <= heap[k][0]) break;
+        [heap[p], heap[k]] = [heap[k], heap[p]]; k = p;
+      }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        for (let k = 0; ;) {
+          const l = 2 * k + 1, r = l + 1; let m = k;
+          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (m === k) break;
+          [heap[m], heap[k]] = [heap[k], heap[m]]; k = m;
+        }
+      }
+      return top;
+    };
+    const hf = (i, j) => Math.hypot(i - g[0], j - g[1]);
+    const sc = idx(...s), gc = idx(...g);
+    gScore[sc] = 0; push(hf(...s), sc);
+    while (heap.length) {
+      const [, c] = pop();
+      if (c === gc) break;
+      const i = Math.floor(c / nz), j = c % nz;
+      for (const [di, dj, w] of nb) {
+        const a = i + di, b = j + dj;
+        if (!free(a, b)) continue;
+        const n = idx(a, b), ng = gScore[c] + w * cost(a, b);
+        if (ng < gScore[n]) { gScore[n] = ng; from[n] = c; push(ng + hf(a, b), n); }
+      }
+    }
+    if (from[gc] === -1) console.warn("planner: no path", s, g);
+    const out = [];
+    for (let c = gc; c !== -1; c = from[c]) out.push([x0 + Math.floor(c / nz) * RES, z0 + (c % nz) * RES]);
+    return out.reverse();
+  };
+
+  let loop = [];
+  for (let k = 0; k < goals.length; k++) {
+    const seg = astar(toCell(goals[k]), toCell(goals[(k + 1) % goals.length]));
+    loop.push(...seg.slice(0, -1));
+  }
+  // circular moving average, only where the result stays clear of obstacles
+  const n = loop.length;
+  for (let pass = 0; pass < 4; pass++) {
+    const W = 6, next = [];
+    for (let k = 0; k < n; k++) {
+      let sx = 0, sz = 0;
+      for (let o = -W; o <= W; o++) { const q = loop[(k + o + n) % n]; sx += q[0]; sz += q[1]; }
+      const c = [sx / (2 * W + 1), sz / (2 * W + 1)], ci = toCell(c);
+      next.push(free(ci[0], ci[1]) && dist[idx(ci[0], ci[1])] > radius + 0.03 ? c : loop[k]);
+    }
+    loop = next;
+  }
+  // thin out to about every 0.25 m for the spline
+  const thin = [loop[0]];
+  for (const q of loop) {
+    const l = thin[thin.length - 1];
+    if (Math.hypot(q[0] - l[0], q[1] - l[1]) >= 0.25) thin.push(q);
+  }
+  return thin;
 };
 
 let world;   // { path: [[x, z]...], speed, range, sensorH, elev: [min, max], cam, fog, ground(x, z) }
@@ -140,13 +247,13 @@ if (SCENE === "home") {
   for (let k = 1; k < 5; k++) box(9.5, k * 0.45 - 0.02, 7.0, 9.88, k * 0.45 + 0.02, 8.5, 0.04);
 
   world = {
-    path: [[3.0, 2.4], [5.0, 2.3], [6.0, 2.5], [7.6, 2.2], [8.4, 3.4], [8.0, 4.5], [7.7, 5.75],
-           [7.1, 6.9], [7.6, 8.2], [6.7, 8.4], [6.6, 7.0], [5.2, 5.75], [2.4, 5.8], [1.9, 7.1],
-           [2.1, 8.6], [3.0, 7.4], [2.4, 6.0], [2.5, 4.4], [2.4, 3.2]],
+    // rooms in turn: living room, kitchen, office, bedroom, back through the hall
+    path: planLoop([[3.0, 2.3], [7.6, 1.6], [8.4, 3.4], [7.0, 8.0], [8.3, 8.0], [2.2, 8.2],
+                    [2.4, 7.2], [3.8, 5.8], [2.6, 3.4]], 0, 0, 10, 10, 0.24),
     speed: 0.5, range: 9, sensorH: 0.45, elev: [-0.55, 0.5],
-    cam: { orbit: true, center: new THREE.Vector3(5, 0, 5), follow: 0.35, dist: 12.5, up: 9,
-           az0: 0.5, spin: 0.012, lookUp: 0.3, ahead: 1.6 },
-    fog: [4, 8, 24, 32],
+    cam: { heading: true, back: 4.6, up: 4.4, ahead: 2.0, lookUp: 0.3 },
+    pathAhead: 1.8,
+    fog: [1.5, 3.5, 15, 23],
     size: 0.045,
     ground: () => 0,
   };
@@ -167,7 +274,7 @@ if (SCENE === "home") {
   const height = (x, z) => {
     const s = Math.min(1, distToPath(x, z) / 14);
     const w = s * s;
-    return w * (2.2 * Math.sin(0.11 * x + 0.3) * Math.cos(0.09 * z) + 1.4 * Math.sin(0.06 * x - 0.08 * z + 1.3)) +
+    return w * (3.6 * Math.sin(0.11 * x + 0.3) * Math.cos(0.09 * z) + 2.4 * Math.sin(0.06 * x - 0.08 * z + 1.3)) +
       0.12 * Math.sin(0.35 * x + 0.25 * z);
   };
   // mesh for raycasting: coarse grid of triangles
@@ -198,6 +305,7 @@ if (SCENE === "home") {
   world = {
     path, speed: 1.3, range: 34, sensorH: 0.9, elev: [-0.4, 0.3],
     cam: { back: 8, up: 2.8, ahead: 8, lookUp: 0.6, toRobot: 0.55 },
+    pathAhead: 16,
     fog: [3, 12, 32, 56],
     size: 0.16,
     ground: meshH,
@@ -321,7 +429,45 @@ const markMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(0.0, 66.0 / 255.0, 37.0 / 255.0, a);
     }`,
 });
-scene.add(new THREE.Points(markGeo, markMat));
+const marks = new THREE.Points(markGeo, markMat);
+marks.frustumCulled = false;   // positions change every frame
+scene.add(marks);
+
+// robot model, TurtleBot-like: a round base and a LiDAR puck on top, as points
+const botPts = [];
+{
+  const ring = (r, y, step) => {
+    const n = Math.max(8, Math.round((2 * Math.PI * r) / step));
+    for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; botPts.push(r * Math.cos(a), y, r * Math.sin(a)); }
+  };
+  for (let y = 0.02; y <= 0.09; y += 0.035) ring(0.17, y, 0.03);           // base side
+  for (let r = 0.05; r < 0.17; r += 0.05) ring(r, 0.09, 0.03);             // base top
+  for (let y = 0.11; y <= 0.145; y += 0.03) {                               // LiDAR puck
+    for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; botPts.push(0.045 * Math.cos(a), y, -0.03 + 0.045 * Math.sin(a)); }
+  }
+  for (let k = -4; k <= 4; k++) { const a = Math.PI / 2 + k * 0.09; botPts.push(0.175 * Math.cos(a), 0.06, 0.175 * Math.sin(a)); }   // bumper mark, front
+}
+const botGeo = new THREE.BufferGeometry();
+botGeo.setAttribute("position", new THREE.Float32BufferAttribute(botPts, 3));
+const botMat = new THREE.ShaderMaterial({
+  uniforms: { uScale: uniforms.uScale, uDPR: uniforms.uDPR, uGlobal: uniforms.uGlobal },
+  transparent: true,
+  depthWrite: false,
+  vertexShader: /* glsl */ `
+    uniform float uScale, uDPR;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(0.014 * uScale / -mv.z, uDPR, 1.8 * uDPR);
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform float uGlobal;
+    void main() { gl_FragColor = vec4(0.0, 66.0 / 255.0, 37.0 / 255.0, 0.75 * uGlobal); }`,
+});
+const bot = new THREE.Points(botGeo, botMat);
+bot.visible = ROBOT === "bot";
+bot.scale.setScalar(SCENE === "hills" ? 2.2 : 1);
+scene.add(bot);
 
 // ---------------------------------------------------------------- exploration
 const order = new Uint32Array(N);
@@ -380,7 +526,7 @@ new ResizeObserver(resize).observe(canvas);
 resize();
 
 const robot = new THREE.Vector3(), tmp = new THREE.Vector3(), look = new THREE.Vector3();
-const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), heading = new THREE.Vector3();
 let travelled = 0, lastNow = performance.now(), startT = lastNow, lap = 0, first = true;
 let px = 0, py = 0, pxT = 0, pyT = 0;
 addEventListener("pointermove", (e) => { pxT = e.clientX / innerWidth - 0.5; pyT = e.clientY / innerHeight - 0.5; }, { passive: true });
@@ -419,6 +565,15 @@ const frame = (now) => {
     const az = c.az0 + c.spin * (reduced ? 0 : t);
     wantPos = new THREE.Vector3(look.x + Math.sin(az) * c.dist, c.up, look.z - Math.cos(az) * c.dist);
     k = 1 - Math.exp(-dt * 0.6);
+  } else if (c.heading) {
+    // chase camera behind the robot's smoothed heading
+    pathAt(travelled + 0.4, tmp);
+    const hx = tmp.x - robot.x, hz = tmp.z - robot.z, hl = Math.hypot(hx, hz) || 1;
+    if (heading.lengthSq() === 0) heading.set(hx / hl, 0, hz / hl);
+    heading.lerp(tmp.set(hx / hl, 0, hz / hl), 1 - Math.exp(-dt * 0.9)).normalize();
+    wantPos = robot.clone().addScaledVector(heading, -c.back).setY(robot.y + c.up);
+    look.copy(robot).addScaledVector(heading, c.ahead).setY(robot.y + c.lookUp);
+    k = 1 - Math.exp(-dt * 2.5);
   } else {
     // chase camera
     pathAt(travelled - c.back, tmp);
@@ -436,17 +591,21 @@ const frame = (now) => {
   camera.rotateY(-px * 0.04);
 
   // planned path ahead and a short trail behind
-  const span = c.ahead * 2.2 + 3, stepS = Math.max(0.12, span / (MARK - 8));
+  const span = world.pathAhead, stepS = Math.max(0.06, span / (MARK - 8));
   let m = 0;
-  for (let s = -span * 0.15; s < span && m < MARK - 2; s += stepS, m++) {
+  const s0 = ROBOT === "bot" ? 0.25 * bot.scale.x : -span * 0.15;
+  for (let s = s0; s < span && m < MARK - 2; s += stepS, m++) {
     pathAt(travelled + s, tmp);
     markPos[m * 3] = tmp.x; markPos[m * 3 + 1] = tmp.y + 0.02; markPos[m * 3 + 2] = tmp.z;
-    const lead = s < 0 ? 0.35 * (1 + s / (span * 0.15)) : 1 - smooth(span * 0.55, span, s);
+    const lead = s < 0 ? 0.35 * (1 + s / (span * 0.15)) : 1 - smooth(span * 0.4, span, s);
     markA[m] = 0.85 * lead;
     markS[m] = 2.6;
   }
-  // robot: halo and core
-  for (const [a, s] of [[0.16, 26], [1, 10]]) {
+  // robot: model, or a dot with a halo
+  pathAt(travelled + 0.3, tmp);
+  bot.position.copy(robot);
+  bot.rotation.y = Math.atan2(tmp.x - robot.x, tmp.z - robot.z);
+  if (ROBOT === "dot") for (const [a, s] of [[0.16, 26], [1, 10]]) {
     markPos[m * 3] = robot.x; markPos[m * 3 + 1] = robot.y + 0.05; markPos[m * 3 + 2] = robot.z;
     markA[m] = a; markS[m] = s; m++;
   }
@@ -467,4 +626,4 @@ new IntersectionObserver(([e]) => { visible = e.isIntersecting; visible ? start(
 document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
 
 if (reduced) { travelled = PATH_LEN * 0.1; frame(performance.now()); } else start();
-window.__hero = { N, PATH_LEN };
+window.__hero = { N, PATH_LEN, curve, boxes };
