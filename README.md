@@ -12,4 +12,6 @@ Personal website of Caspar Münzinger. Plain HTML, CSS and JavaScript, no build 
 
 Run locally with any static server, for example `python -m http.server`.
 
+Deployed to GitHub Pages by the workflow `Deploy to GitHub Pages`, which runs only when started by hand. Pushing to `main` does not change the live site.
+
 Source Sans 3 is self-hosted under the SIL Open Font License 1.1.
